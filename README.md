@@ -233,4 +233,130 @@ To run this bot we recommend you a cloud instance with a minimum of:
 - [git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git)
 - [TA-Lib](https://ta-lib.github.io/ta-lib-python/)
 - [virtualenv](https://virtualenv.pypa.io/en/stable/how-to/install.html) (Recommended)
-- [Docker](https://www.docker.com/products/docker) (Recommended)
+- [Docker](https://www.docker.com/products/docker) (Recommended)//@version=6
+// ============================================================
+// EH RO BO BEST - FINAL MASTER - FULL ROBOT
+// By Fauzan Kirize - EH RO BO FC
+// Broker: Exness MT5 - Server: Exness-MT5Real30
+// Login: Kirizefauzan
+// Password: NEVER put in code
+// For Education Only - Test on Demo First
+// ============================================================
+strategy("EH RO BO BEST - FINAL MASTER", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.02, shorttitle="EH RO BO MASTER", calc_on_every_tick=false, max_bars_back=500)
+
+// ========== 1. SETTINGS ==========
+useReverse = input.bool(true, "1. REVERSE ON")
+useNonRepaint = input.bool(true, "2. NON-REPAINT ON")
+minScore = input.int(70, "3. MIN SCORE", minval=50, maxval=90)
+useSession = input.bool(true, "4. USE SESSION FILTER")
+sessionStart = input.int(7, "Session Start Hour GMT", minval=0, maxval=23)
+sessionEnd = input.int(20, "Session End Hour GMT", minval=0, maxval=23)
+useDealingRange = input.bool(true, "5. USE DEALING RANGE")
+useVolume = input.bool(true, "6. USE VOLUME FILTER")
+useHS = input.bool(true, "7. USE HEAD & SHOULDERS")
+useOBFVG = input.bool(true, "8. USE ORDER BLOCK + FVG")
+atrMultSL = input.float(1.5, "9. ATR SL Multiplier", step=0.1)
+atrMultTP = input.float(3.0, "10. ATR TP Multiplier", step=0.1)
+showLabels = input.bool(true, "11. SHOW LABELS")
+
+// ========== 2. INDICATORS ==========
+ema8 = ta.ema(close, 8)
+ema12 = ta.ema(close, 12)
+ema20 = ta.ema(close, 20)
+ema50 = ta.ema(close, 50)
+atrVal = ta.atr(14)
+volAvg = ta.sma(volume, 20)
+rsiVal = ta.rsi(close, 14)
+barConfirmed = barstate.isconfirmed or not useNonRepaint
+
+// ========== 3. SESSION ==========
+inSession = not useSession or (hour >= sessionStart and hour < sessionEnd)
+
+// ========== 4. DUAL PHASE TREND ==========
+macroUp = ema20 > ema50
+macroDown = ema20 < ema50
+microUp = ema8 > ema12
+microDown = ema8 < ema12
+trendUp = macroUp and microUp
+trendDown = macroDown and microDown
+
+// ========== 5. DEALING RANGE ==========
+look = 50
+hiRange = ta.highest(high, look)
+loRange = ta.lowest(low, look)
+eqRange = loRange + (hiRange - loRange) * 0.5
+inDiscount = close < eqRange
+inPremium = close > eqRange
+rangeOKBuy = not useDealingRange or inDiscount
+rangeOKSell = not useDealingRange or inPremium
+
+// ========== 6. VOLUME ==========
+volStrong = not useVolume or volume > volAvg * 1.2
+
+// ========== 7. BOS / MSS ==========
+swingHi = ta.highest(high, 10)
+swingLo = ta.lowest(low, 10)
+bosUp = close > swingHi[1]
+bosDown = close < swingLo[1]
+
+// ========== 8. HEAD & SHOULDERS ==========
+hsBullish = useHS and not na(ta.pivotlow(low, 5, 5)) and close > ta.highest(high, 10)[1]
+hsBearish = useHS and not na(ta.pivothigh(high, 5, 5)) and close < ta.lowest(low, 10)[1]
+
+// ========== 9. ORDER BLOCK + FVG ==========
+bullOB = low[2] < low[1] and close > open[1] and close > high[1]
+bearOB = high[2] > high[1] and close < open[1] and close < low[1]
+bullFVG = low > high[2]
+bearFVG = high < low[2]
+obFvgBuy = not useOBFVG or bullOB or bullFVG
+obFvgSell = not useOBFVG or bearOB or bearFVG
+
+// ========== 10. SCORE 0-100 ==========
+scoreBuy = 0
+scoreBuy := scoreBuy + (trendUp ? 25 : 0)
+scoreBuy := scoreBuy + (rangeOKBuy ? 20 : 0)
+scoreBuy := scoreBuy + (volStrong ? 15 : 0)
+scoreBuy := scoreBuy + (bosUp ? 15 : 0)
+scoreBuy := scoreBuy + (obFvgBuy ? 15 : 0)
+scoreBuy := scoreBuy + (rsiVal < 70 ? 10 : 0)
+
+scoreSell = 0
+scoreSell := scoreSell + (trendDown ? 25 : 0)
+scoreSell := scoreSell + (rangeOKSell ? 20 : 0)
+scoreSell := scoreSell + (volStrong ? 15 : 0)
+scoreSell := scoreSell + (bosDown ? 15 : 0)
+scoreSell := scoreSell + (obFvgSell ? 15 : 0)
+scoreSell := scoreSell + (rsiVal > 30 ? 10 : 0)
+
+// ========== 11. SIGNALS ==========
+buySignal = barConfirmed and inSession and trendUp and rangeOKBuy and volStrong and scoreBuy >= minScore and (bosUp or obFvgBuy)
+sellSignal = barConfirmed and inSession and trendDown and rangeOKSell and volStrong and scoreSell >= minScore and (bosDown or obFvgSell)
+
+// ========== 12. ATR SL / TP ==========
+longSL = close - atrVal * atrMultSL
+longTP = close + atrVal * atrMultTP
+shortSL = close + atrVal * atrMultSL
+shortTP = close - atrVal * atrMultTP
+
+// ========== 13. EXECUTION + REVERSE ==========
+if buySignal
+    if useReverse and strategy.position_size < 0
+        strategy.close("SELL", comment="REVERSE")
+    strategy.entry("BUY", strategy.long, comment="BUY")
+    strategy.exit("BUY EXIT", "BUY", stop=longSL, limit=longTP)
+
+if sellSignal
+    if useReverse and strategy.position_size > 0
+        strategy.close("BUY", comment="REVERSE")
+    strategy.entry("SELL", strategy.short, comment="SELL")
+    strategy.exit("SELL EXIT", "SELL", stop=shortSL, limit=shortTP)
+
+// ========== 14. PLOTS ==========
+plot(ema8, "EMA 8", color=color.new(color.aqua, 0), linewidth=1)
+plot(ema12, "EMA 12", color=color.new(color.orange, 0), linewidth=1)
+plot(ema20, "EMA 20", color=color.new(color.blue, 0), linewidth=2)
+plot(ema50, "EMA 50", color=color.new(color.red, 0), linewidth=2)
+plot(eqRange, "Equilibrium 50%", color=color.new(color.gray, 50), style=plot.style_linebr)
+plotshape(showLabels and buySignal, "BUY", shape.labelup, location.belowbar, color.new(color.green, 0), text="BUY", textcolor=color.white, size=size.small)
+plotshape(showLabels and sellSignal, "SELL", shape.labeldown, location.abovebar, color.new(color.red, 0), text="SELL", textcolor=color.white, size=size.small)
+bgcolor(inDiscount ? color.new(color.green, 92) : inPremium ? color.new(color.red, 92) : na, title="Discount/Premium Zone")
